@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>void</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,800;1,400;1,500;1,800&display=swap" rel="stylesheet">
+  <style>
+
+    /* ============================================================
+       VOID — ACHROMATIC RAMP  #030303 → #1a1a1a
+    ============================================================ */
+
+    :root {
+      --void-01: #030303;
+      --void-02: #050505;
+      --void-03: #080808;
+      --void-04: #0c0c0c;
+      --void-05: #101010;
+      --void-06: #141414;
+      --void-07: #171717;
+      --void-08: #1a1a1a;
+
+      --rule-hairline: rgba(255,255,255,0.04);
+      --rule-soft:     rgba(255,255,255,0.07);
+
+      /* Single source of truth — circle drives poem width and font size */
+      --circle-d:   min(80vh, 80vw);
+      --poem-width: calc(var(--circle-d) * 0.65);
+      --poem-fs:    clamp(13px, calc(var(--circle-d) * 0.038), 23px);
+      /* 3.1% of circle-d — derived from longest line (~38ch) at ~0.55em/ch avg:
+         38 × 0.55 × fs ≤ poem-width → fs ≤ circle-d × 0.031               */
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body { width: 100%; height: 100%; background: #010101; }
+
+    body {
+      color: rgba(255,255,255,0.72);
+      font-family: 'EB Garamond', Georgia, serif;
+    }
+
+    /* Scroll spacer — invisible tall div gives body scrollable height.
+       All visuals are position:fixed so nothing moves on scroll. */
+    #scroll-spacer { height: 500vh; visibility: hidden; pointer-events: none; }
+
+    /* All sections stack fixed at inset:0, z-ordered */
+    .sec-fixed { position: fixed; inset: 0; overflow: hidden; }
+    #sec-3 { z-index: 0; }
+    #sec-2 { z-index: 1; }
+    #sec-1 { z-index: 2; }
+
+    /* ============================================================ SECTION 1 */
+
+    .sec-ghost { background: transparent; }
+
+    .ghost-canvas {
+      position: absolute; inset: 0; z-index: 1;
+      pointer-events: none;
+      filter: url(#band-turbulence);
+      display: block;
+    }
+
+    .ghost-circle {
+      position: absolute; z-index: 2;
+      top: 50vh; left: 50%;
+      transform: translate(-50%, -50%);
+      width: var(--circle-d); height: var(--circle-d);
+      border-radius: 50%;
+      background: radial-gradient(50% 50% at 50% 50%, #000 40%, #101010 100%);
+      pointer-events: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    .ghost-poem { width: var(--poem-width); pointer-events: none; }
+
+    .ghost-poem p {
+      font-size: var(--poem-fs);
+      line-height: 1.3; font-weight: 800; color: #B8B8B8;
+      letter-spacing: 0; margin: 0; text-align: center;
+      text-shadow:
+        0 0 1.5px rgba(0,0,0,0.9),
+         0.4px  0.4px 1px rgba(0,0,0,0.55),
+        -0.4px  0.4px 1px rgba(0,0,0,0.45),
+         0.4px -0.4px 1px rgba(0,0,0,0.45),
+         0      0     3px rgba(0,0,0,0.25);
+    }
+
+    .ghost-poem .couplet { margin-top: 1.6em; }
+
+    /* ============================================================ HOLE OVERLAY
+       z-index 3 — sits above sec-1.
+       visibility:hidden at rest so no polygon artifact at load. */
+    #hole-overlay {
+      position: fixed; inset: 0;
+      background: #000;
+      z-index: 3;
+      pointer-events: none;
+      will-change: clip-path;
+      visibility: hidden;
+    }
+
+    /* ============================================================ SECTION 2 */
+
+    .sec-squares {
+      background: var(--void-03);
+      opacity: 0;
+      transition: opacity 1.2s ease;
+    }
+
+    .squares-canvas {
+      position: absolute; inset: 0;
+      display: block;
+      filter: url(#square-turbulence);
+    }
+
+    /* Back layer sits behind glitch image and ignores pointer events —
+       the front canvas handles all hit testing for both layers. */
+    #squares-canvas        { pointer-events: none; }
+    #squares-canvas-front  { z-index: 3; }
+
+    /* Glitch image — centered, constrained to 60vh tall */
+    .glitch-wrap {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .glitch-img {
+      display: block;
+      height: min(60vh, 60vw);
+      width: auto;
+      opacity: 0;
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      transition: opacity 0.06s linear;
+      mix-blend-mode: screen;
+    }
+
+    .glitch-img.active { opacity: 1; }
+
+    /* ============================================================ SECTION 3 */
+
+    .sec-placeholder {
+      display: flex; align-items: center; justify-content: center;
+      background: var(--void-04);
+    }
+
+    .placeholder-label {
+      font-size: 0.65rem; letter-spacing: 0.14em;
+      text-transform: uppercase; color: rgba(255,255,255,0.15);
+    }
+
+  </style>
+</head>
+<body>
+
+  <div id="scroll-spacer"></div>
+
+  <!-- SVG turbulence filter for band displacement -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <filter id="band-turbulence" x="-5%" y="-10%" width="110%" height="120%">
+        <feTurbulence type="turbulence" baseFrequency="0.014 0.003" numOctaves="2" seed="8" result="noise">
+          <animate attributeName="baseFrequency"
+            values="0.014 0.003;0.018 0.005;0.011 0.002;0.016 0.004;0.014 0.003"
+            dur="28s" repeatCount="indefinite" calcMode="spline"
+            keySplines="0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1"/>
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="9"
+          xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+
+      <!-- Turbulence filter for section 2 squares — warps the whole canvas -->
+      <filter id="square-turbulence" x="-10%" y="-10%" width="120%" height="120%">
+        <feTurbulence type="turbulence" baseFrequency="0.012 0.018" numOctaves="2" seed="4" result="noise">
+          <animate attributeName="baseFrequency"
+            values="0.012 0.018;0.018 0.024;0.010 0.014;0.016 0.020;0.012 0.018"
+            dur="22s" repeatCount="indefinite" calcMode="spline"
+            keySplines="0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1;0.4 0 0.6 1"/>
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="7"
+          xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- SECTION 3 — placeholder (bottom of stack) -->
+  <section class="sec-fixed sec-placeholder" id="sec-3">
+    <span class="placeholder-label">Section 3</span>
+  </section>
+
+  <!-- SECTION 2 — drifting squares -->
+  <section class="sec-fixed sec-squares" id="sec-2">
+    <canvas class="squares-canvas" id="squares-canvas"></canvas>
+    <div class="glitch-wrap">
+      <img class="glitch-img active" id="glitch-cur" src="assets/A.avif" alt="">
+      <img class="glitch-img"        id="glitch-nxt" src="assets/B.avif" alt="">
+    </div>
+    <canvas class="squares-canvas" id="squares-canvas-front"></canvas>
+  </section>
+
+  <!-- HOLE OVERLAY — above sec-1, driven by scroll -->
+  <div id="hole-overlay"></div>
+
+  <!-- SECTION 1 — ghost bands + circle + poem (top of stack) -->
+  <section class="sec-fixed sec-ghost" id="sec-1">
+    <canvas id="ghost-canvas" class="ghost-canvas"></canvas>
+    <div class="ghost-circle">
+      <div class="ghost-poem">
+        <p>
+          By a route obscure and lonely,<br>
+          Haunted by ill angels only,<br>
+          Where an Eidolon, named NIGHT,<br>
+          On a black throne reigns upright,<br>
+          I have reached these lands but newly<br>
+          From an ultimate dim Thule—<br>
+          A wild weird clime that lieth, sublime,
+        </p>
+        <p class="couplet">Out of SPACE—Out of TIME.</p>
+      </div>
+    </div>
+  </section>
+
+
+  <script>
+    (function () {
+      const section = document.getElementById('sec-1');
+      const canvas  = document.getElementById('ghost-canvas');
+      const ctx     = canvas.getContext('2d');
+
+      const BAND_H     = 48;
+      const GUTTER     = 32;
+      const STRIDE     = BAND_H + GUTTER;
+      const BASE_ALPHA = 0.21;
+
+      let bands = [], W = 0, H = 0;
+
+      function rand(a, b) { return a + Math.random() * (b - a); }
+
+      function createSwath() {
+        const dir = bands.length % 2 === 0
+          ? (Math.random() < 0.5 ? 1 : -1)   // mixed per band
+          : (Math.random() < 0.5 ? -1 : 1);
+        return {
+          x:          rand(-400, W + 400),
+          width:      rand(80, 400),
+          opacity:    rand(0, 0.5),
+          targetOp:   rand(0, 0.5),
+          vx:         rand(0.004, 0.018),        // left to right only
+          opLerpRate: rand(0.00004, 0.00015),   // very slow opacity drift
+        };
+      }
+
+      function initBands() {
+        bands = [];
+        const count = Math.ceil(H / STRIDE) + 1;
+        for (let i = 0; i < count; i++) {
+          const swaths = [];
+          const n = 2 + Math.floor(Math.random() * 3); // 2–4 per band
+          for (let j = 0; j < n; j++) swaths.push(createSwath());
+          bands.push({
+          y: i * STRIDE,
+          swaths,
+          waveAmp:   rand(0, 5),              // 0 = flat, 5 = quite wobbly
+          waveFreq:  rand(0.004, 0.018),      // spatial frequency across width
+          wavePhase: rand(0, Math.PI * 2),    // initial phase offset
+          waveSpeed: rand(0.00003, 0.00015),  // how fast phase drifts (glacial)
+        });
+        }
+      }
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width  = W;
+        canvas.height = H;
+        initBands();
+      }
+
+      function update(dt) {
+        for (const band of bands) {
+          for (const s of band.swaths) {
+            s.x += s.vx * dt;
+            if (s.vx > 0 && s.x > W + 400)          s.x = -s.width - 400;
+            if (s.vx < 0 && s.x + s.width < -400)   s.x = W + 400;
+
+            // Drift wave phase
+        band.wavePhase += band.waveSpeed * dt;
+            s.opacity += (s.targetOp - s.opacity) * s.opLerpRate * dt;
+            if (Math.abs(s.targetOp - s.opacity) < 0.0008) {
+              s.targetOp = rand(0, 0.08);
+            }
+          }
+        }
+      }
+
+      /* Draw a horizontal segment with wavy top+bottom edges.
+         Step of 3px gives smooth curves without over-sampling. */
+      function wavyRect(x1, x2, y, h, amp, freq, phase, alpha) {
+        if (x2 <= x1) return;
+        const step = 3;
+        ctx.beginPath();
+        // top edge — left to right
+        ctx.moveTo(x1, y + amp * Math.sin(freq * x1 + phase));
+        for (let x = x1 + step; x <= x2; x += step) {
+          ctx.lineTo(x, y + amp * Math.sin(freq * x + phase));
+        }
+        ctx.lineTo(x2, y + amp * Math.sin(freq * x2 + phase));
+        // bottom edge — right to left (offset phase by π for opposing wave)
+        ctx.lineTo(x2, y + h + amp * Math.sin(freq * x2 + phase + Math.PI));
+        for (let x = x2 - step; x >= x1; x -= step) {
+          ctx.lineTo(x, y + h + amp * Math.sin(freq * x + phase + Math.PI));
+        }
+        ctx.lineTo(x1, y + h + amp * Math.sin(freq * x1 + phase + Math.PI));
+        ctx.closePath();
+        ctx.fillStyle = `rgba(26,26,26,${alpha.toFixed(4)})`;
+        ctx.fill();
+      }
+
+      function drawBand(band) {
+        const y    = band.y;
+        const amp  = band.waveAmp;
+        const freq = band.waveFreq;
+        const ph   = band.wavePhase;
+
+        const segs = band.swaths
+          .map(s => ({ x1: s.x, x2: s.x + s.width, op: s.opacity }))
+          .filter(s => s.x2 > 0 && s.x1 < W)
+          .sort((a, b) => a.x1 - b.x1);
+
+        let cursor = 0;
+
+        for (const seg of segs) {
+          const sx1 = Math.max(0, seg.x1);
+          const sx2 = Math.min(W, seg.x2);
+          if (sx2 <= cursor) continue;
+
+          if (cursor < sx1) {
+            wavyRect(cursor, sx1, y, BAND_H, amp, freq, ph, BASE_ALPHA);
+          }
+          const drawFrom = Math.max(cursor, sx1);
+          wavyRect(drawFrom, sx2, y, BAND_H, amp, freq, ph, seg.op);
+          cursor = sx2;
+        }
+
+        if (cursor < W) {
+          wavyRect(cursor, W, y, BAND_H, amp, freq, ph, BASE_ALPHA);
+        }
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, W, H);
+        for (const band of bands) drawBand(band);
+      }
+
+      let last = null;
+      function loop(ts) {
+        if (!last) last = ts;
+        const dt = Math.min(ts - last, 50); // cap so tab-blur resumption doesn't jump
+        last = ts;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      const ro = new ResizeObserver(resize);
+      ro.observe(section);
+      resize();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+
+  <script>
+    /* ============================================================
+       HOLE TRANSITION
+       Invisible at rest (visibility:hidden).
+       Scroll drives a turbulent polygon that grows linearly —
+       no easing, no spin artifact at load.
+    ============================================================ */
+    (function () {
+      const overlay = document.getElementById('hole-overlay');
+      const sec2    = document.getElementById('sec-2');
+      const SCROLL_START = window.innerHeight * 1.2;
+      const SCROLL_END   = window.innerHeight * 2.0;
+      const POINTS = 80;
+      let progress = 0, animStart = null;
+
+      function getClipPath(pct, t) {
+        const baseR = pct * 152;
+        const coords = [];
+        for (let i = 0; i < POINTS; i++) {
+          const angle = (i / POINTS) * Math.PI * 2;
+          const ramp  = Math.min(1, pct * 4); // turbulence scales in quickly
+          const turb  = (
+            Math.sin(angle * 3  + t * 0.00052) * 4.8 +
+            Math.sin(angle * 7  + t * 0.00091) * 2.6 +
+            Math.sin(angle * 13 + t * 0.00134) * 1.3
+          ) * ramp;
+          const r  = Math.max(0, baseR + turb);
+          coords.push(`${(50 + r * Math.cos(angle)).toFixed(3)}% ${(50 + r * Math.sin(angle)).toFixed(3)}%`);
+        }
+        return `polygon(${coords.join(',')})`;
+      }
+
+      function animate(ts) {
+        if (!animStart) animStart = ts;
+        if (progress > 0) {
+          overlay.style.clipPath = getClipPath(progress, ts - animStart);
+        }
+        requestAnimationFrame(animate);
+      }
+
+      function onScroll() {
+        const sy  = window.scrollY;
+        const raw = (sy - SCROLL_START) / (SCROLL_END - SCROLL_START);
+        progress  = Math.max(0, Math.min(1, raw));
+
+        if (progress <= 0) {
+          overlay.style.visibility = 'hidden';
+        } else {
+          overlay.style.visibility = 'visible';
+        }
+
+        // Once hole covers viewport, surface sec-2 above it and fade in
+        if (progress > 0.88) {
+          sec2.style.zIndex = '4';
+          sec2.style.opacity = '1';
+        } else {
+          sec2.style.zIndex = '1';
+          sec2.style.opacity = '0';
+        }
+      }
+
+      window.addEventListener('scroll', onScroll, { passive: true });
+      requestAnimationFrame(animate);
+      onScroll();
+    })();
+  </script>
+
+  <script>
+    /* ============================================================
+       SECTION 2 — DRIFTING SQUARES
+       Uniform size ~72px, brighter fills, turbulent drift + rotation.
+    ============================================================ */
+    (function () {
+      const section     = document.getElementById('sec-2');
+      const canvas      = document.getElementById('squares-canvas');
+      const canvasFront = document.getElementById('squares-canvas-front');
+      const ctx         = canvas.getContext('2d');
+      const ctxFront    = canvasFront.getContext('2d');
+
+      const SQUARE_COUNT = 20;
+      const SIZE = 86; // 72 × 1.2
+      const FRONT_CHANCE = 1 / 3; // ~1/3 of squares render in front of the glitch image
+      let squares = [], W = 0, H = 0;
+
+      function rand(a, b) { return a + Math.random() * (b - a); }
+
+      function createSquare() {
+        return {
+          x:        rand(-SIZE, W),
+          y:        rand(-SIZE, H),
+          vx:       rand(0.006, 0.022) * (Math.random() < 0.5 ? 1 : -1),
+          vy:       rand(0.005, 0.018) * (Math.random() < 0.5 ? 1 : -1),
+          angle:    rand(0, Math.PI * 2),
+          va:       rand(0.00003, 0.00012) * (Math.random() < 0.5 ? 1 : -1),
+          fillAlpha: rand(0.32, 0.55),
+          strokeOp:  rand(0.22, 0.42),
+          front:     Math.random() < FRONT_CHANCE,
+        };
+      }
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width       = W;
+        canvas.height      = H;
+        canvasFront.width  = W;
+        canvasFront.height = H;
+        squares = Array.from({ length: SQUARE_COUNT }, createSquare);
+      }
+
+      function update(dt) {
+        for (const sq of squares) {
+          if (sq.locked || sq.hovered) continue; // halted
+          sq.x     += sq.vx * dt;
+          sq.y     += sq.vy * dt;
+          sq.angle += sq.va * dt;
+          const m = SIZE * 1.5;
+          if (sq.x >  W + m) sq.x = -m;
+          if (sq.x < -m)     sq.x =  W + m;
+          if (sq.y >  H + m) sq.y = -m;
+          if (sq.y < -m)     sq.y =  H + m;
+        }
+      }
+
+      let quiverUntil = 0;
+      let quiverRamp  = 0;   // 0→1 ramp for gentle quiver-in on new squares
+
+      window.triggerQuiver = function (ms) {
+        quiverUntil = performance.now() + ms;
+      };
+
+      // Called by glitch script — spawns a new square that quivers into existence
+      window.spawnGlitchSquare = function () {
+        const sq = createSquare();
+        sq.fillAlpha  = 0;
+        sq.strokeOp   = 0;
+        sq._fadeTarget = { fill: rand(0.32, 0.55), stroke: rand(0.22, 0.42) };
+        sq._fadeSpeed  = 0.0004 + Math.random() * 0.0006; // slow fade-in
+        sq._born       = performance.now();
+        squares.push(sq);
+      };
+
+      function render() {
+        ctx.clearRect(0, 0, W, H);
+        ctxFront.clearRect(0, 0, W, H);
+        const now       = performance.now();
+        const quivering = now < quiverUntil;
+
+        for (const sq of squares) {
+          // Fade in freshly spawned squares
+          if (sq._fadeTarget) {
+            const age   = now - sq._born;
+            const ramp  = Math.min(1, age * sq._fadeSpeed);
+            sq.fillAlpha = sq._fadeTarget.fill  * ramp;
+            sq.strokeOp  = sq._fadeTarget.stroke * ramp;
+            if (ramp >= 1) delete sq._fadeTarget;
+          }
+
+          const c = sq.front ? ctxFront : ctx;
+          c.save();
+          let dx = 0, dy = 0, angleJitter = 0;
+          if (sq.locked) {
+            // locked — perfectly still
+          } else if (sq.hovered) {
+            // disturbing quiver while hovered: large position jitter + rotation flicker
+            const mag = 11;
+            dx = (Math.random() - 0.5) * mag;
+            dy = (Math.random() - 0.5) * mag;
+            angleJitter = (Math.random() - 0.5) * 0.09;
+          } else if (quivering) {
+            // Gentle ramp: new squares quiver proportionally to how opaque they are
+            const mag = sq._fadeTarget ? sq.fillAlpha * 22 : 14;
+            dx = (Math.random() - 0.5) * mag;
+            dy = (Math.random() - 0.5) * mag;
+          }
+          c.translate(sq.x + SIZE / 2 + dx, sq.y + SIZE / 2 + dy);
+          c.rotate(sq.angle + angleJitter);
+          c.fillStyle   = `rgba(38,38,38,${sq.fillAlpha.toFixed(3)})`;
+          c.strokeStyle = `rgba(255,255,255,${sq.strokeOp.toFixed(3)})`;
+          c.lineWidth   = 0.8;
+          c.fillRect(-SIZE / 2, -SIZE / 2, SIZE, SIZE);
+          c.strokeRect(-SIZE / 2, -SIZE / 2, SIZE, SIZE);
+          c.restore();
+        }
+      }
+
+      let last = null;
+      function loop(ts) {
+        if (!last) last = ts;
+        const dt = Math.min(ts - last, 50);
+        last = ts;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      /* ---------- pointer interaction ---------- */
+      // Rotation-aware point-in-square test.
+      function inside(sq, mx, my) {
+        const dx = mx - (sq.x + SIZE / 2);
+        const dy = my - (sq.y + SIZE / 2);
+        const cos = Math.cos(-sq.angle);
+        const sin = Math.sin(-sq.angle);
+        const lx = dx * cos - dy * sin;
+        const ly = dx * sin + dy * cos;
+        return Math.abs(lx) <= SIZE / 2 && Math.abs(ly) <= SIZE / 2;
+      }
+
+      // Front layer is visually on top, so check it first.
+      function hitTest(mx, my) {
+        for (let i = squares.length - 1; i >= 0; i--) {
+          if (squares[i].front && inside(squares[i], mx, my)) return squares[i];
+        }
+        for (let i = squares.length - 1; i >= 0; i--) {
+          if (!squares[i].front && inside(squares[i], mx, my)) return squares[i];
+        }
+        return null;
+      }
+
+      function pointerPos(clientX, clientY) {
+        const rect = canvasFront.getBoundingClientRect();
+        return [clientX - rect.left, clientY - rect.top];
+      }
+
+      function clearHover() {
+        for (const sq of squares) sq.hovered = false;
+      }
+
+      canvasFront.addEventListener('mousemove', (e) => {
+        const [mx, my] = pointerPos(e.clientX, e.clientY);
+        const hit = hitTest(mx, my);
+        for (const sq of squares) {
+          if (sq !== hit) sq.hovered = false;
+        }
+        if (hit && !hit.locked) hit.hovered = true;
+        canvasFront.style.cursor = hit ? 'pointer' : 'default';
+      });
+
+      canvasFront.addEventListener('mouseleave', () => {
+        clearHover();
+        canvasFront.style.cursor = 'default';
+      });
+
+      function lockAt(clientX, clientY) {
+        const [mx, my] = pointerPos(clientX, clientY);
+        const hit = hitTest(mx, my);
+        if (hit) {
+          hit.locked  = true;
+          hit.hovered = false;
+          hit.vx = 0;
+          hit.vy = 0;
+          hit.va = 0;
+        }
+      }
+
+      canvasFront.addEventListener('click', (e) => lockAt(e.clientX, e.clientY));
+      canvasFront.addEventListener('touchstart', (e) => {
+        if (e.touches.length) lockAt(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+
+      const ro = new ResizeObserver(resize);
+      ro.observe(section);
+      resize();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+
+  <script>
+    /* ============================================================
+       GLITCH IMAGE CYCLE
+    ============================================================ */
+    (function () {
+      const cur = document.getElementById('glitch-cur');
+      const nxt = document.getElementById('glitch-nxt');
+
+      const CYCLE = [
+        'A','B','04','09','08','01','04','02','06','12',
+        '15','0','07','03','11','05','10','13','14','06',
+        '09','01','15','03','07','0','02','08','11','04'
+      ];
+
+      const HEIGHTS = [
+        60,57,63,55,61,58,65,59,62,56,
+        64,60,57,55,63,61,58,65,59,62,
+        56,64,60,57,63,55,61,58,65,59
+      ];
+
+      let idx = 0;
+
+      function filename(name) {
+        // numeric zero-pad: 0→0.avif, 01-09→01.avif, 10+→10.avif, A/B→A.avif
+        return "assets/" + name + ".avif";
+      }
+
+      function applyHeight(el, i) {
+        const h = HEIGHTS[i % HEIGHTS.length];
+        el.style.height = `min(${h}vh, ${h}vw)`;
+        el.style.width  = 'auto';
+      }
+
+      applyHeight(cur, 0);
+
+      function glitchSwitch() {
+        const nextIdx = (idx + 1) % CYCLE.length;
+        nxt.src = filename(CYCLE[nextIdx]);
+        applyHeight(nxt, nextIdx);
+        nxt.style.opacity   = '0';
+        nxt.style.clipPath  = 'none';
+        nxt.style.transform = 'translate(-50%,-50%)';
+
+        // Quiver squares + spawn new square with ramp-in
+        if (window.triggerQuiver)      window.triggerQuiver(900);
+        if (window.spawnGlitchSquare)  window.spawnGlitchSquare();
+
+        const frames = 8;
+        let f = 0;
+
+        function tick() {
+          if (f >= frames) {
+            cur.style.opacity  = '0';
+            cur.style.clipPath = 'none';
+            nxt.style.opacity  = '0';
+            nxt.style.clipPath = 'none';
+
+            setTimeout(() => {
+              cur.classList.remove('active');
+              cur.style.opacity   = '0';
+              cur.style.transform = 'translate(-50%,-50%)';
+              nxt.classList.add('active');
+              nxt.style.opacity   = '1';
+              nxt.style.clipPath  = 'none';
+              nxt.style.transform = 'translate(-50%,-50%)';
+              idx = nextIdx;
+              scheduleNext();
+            }, 500);
+            return;
+          }
+
+          const jx     = (Math.random() - 0.5) * 18;
+          const jy     = (Math.random() - 0.5) * 8;
+          const sliceY = Math.random() * 100;
+          const sliceH = 8 + Math.random() * 28;
+          const clip   = `inset(${sliceY.toFixed(1)}% 0 ${Math.max(0, 100 - sliceY - sliceH).toFixed(1)}% 0)`;
+
+          if (f % 2 === 0) {
+            cur.style.opacity   = '0';
+            nxt.style.opacity   = '1';
+            nxt.style.transform = `translate(calc(-50% + ${jx}px), calc(-50% + ${jy}px))`;
+            nxt.style.clipPath  = clip;
+          } else {
+            nxt.style.opacity   = '0';
+            cur.style.opacity   = '1';
+            cur.style.transform = `translate(calc(-50% + ${-jx}px), calc(-50% + ${jy}px))`;
+            cur.style.clipPath  = clip;
+          }
+
+          f++;
+          setTimeout(tick, 28 + Math.random() * 22);
+        }
+
+        tick();
+      }
+
+      function scheduleNext() {
+        setTimeout(glitchSwitch, 4000 + Math.random() * 3000);
+      }
+
+      scheduleNext();
+    })();
+  </script>
+
+</body>
+</html>
